@@ -6,7 +6,6 @@ pipeline {
     agent any
 
     options {
-        timestamps()                                   // horodate chaque ligne du journal
         timeout(time: 90, unit: 'MINUTES')             // la 1re exécution de Dependency-Check est longue
         disableConcurrentBuilds()                      // un seul build à la fois (base NVD partagée)
         buildDiscarder(logRotator(numToKeepStr: '15')) // garde les 15 derniers builds
