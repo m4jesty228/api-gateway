@@ -37,8 +37,9 @@ pipeline {
     }
 
     environment {
-        // Dépôt Maven placé dans le volume de Jenkins : téléchargements et base NVD conservés entre les builds
-        MVN = "mvn -B -ntp -Dmaven.repo.local=${JENKINS_HOME}/.m2/repository"
+        // Dépôt Maven dans le home de l'agent : téléchargements et base NVD conservés entre les builds (un par agent).
+        // Guillemets simples : Groovy laisse $HOME intact, c'est le shell de l'agent qui le développe.
+        MVN = 'mvn -B -ntp -Dmaven.repo.local=$HOME/.m2/repository'
     }
 
     stages {
@@ -80,7 +81,8 @@ pipeline {
             }
             post {
                 always {
-                    junit testResults: "${params.SERVICE_DIR == '.' ? '' : params.SERVICE_DIR + '/'}target/surefire-reports/*.xml", allowEmptyResults: true
+                    // Plugin JUnit absent du Jenkins partagé : rapports de tests conservés comme simples artefacts
+                    archiveArtifacts artifacts: "${params.SERVICE_DIR == '.' ? '' : params.SERVICE_DIR + '/'}target/surefire-reports/*.xml", allowEmptyArchive: true
                     archiveArtifacts artifacts: "${params.SERVICE_DIR == '.' ? '' : params.SERVICE_DIR + '/'}target/site/jacoco/**", allowEmptyArchive: true
                 }
             }
