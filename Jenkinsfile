@@ -17,6 +17,9 @@ pipeline {
         string(name: 'SERVICE_DIR', defaultValue: '.', description: 'Dossier du gateway dans le dépôt')
         booleanParam(name: 'RUN_DEPENDENCY_CHECK', defaultValue: true,
                 description: 'Décocher pour sauter le scan SCA (déconseillé hors dépannage)')
+        // SonarQube exige un serveur déclaré dans Jenkins sous le nom "sonarqube" ; décocher s'il n'y en a pas
+        booleanParam(name: 'RUN_SONAR', defaultValue: true,
+                description: 'Décocher pour sauter SAST SonarQube et Quality Gate (aucun serveur déclaré)')
         // Nom de l'image : "compte/api-gateway" sur Docker Hub, "ghcr.io/organisation/api-gateway" sur GitHub, etc.
         string(name: 'IMAGE_REPO', defaultValue: 'neobank/api-gateway', description: 'Dépôt de l\'image (registre/compte/nom)')
         // Vide pour Docker Hub ; "ghcr.io" pour GitHub, etc.
@@ -53,9 +56,13 @@ pipeline {
         // 1. Secrets : étape la plus rapide, donc la première (fail-fast). Scanne tout l'historique Git.
         stage('Secrets - Gitleaks') {
             steps {
-                sh "gitleaks git --redact --no-banner --exit-code 1 " +
-                   "--config '${params.SERVICE_DIR}/.gitleaks.toml' " +
-                   "--report-format json --report-path gitleaks-report.json ."
+                // Gitleaks tourne dans son conteneur : rien à installer sur l'agent. L'espace de travail (avec .git)
+                // est monté en /repo. -u = utilisateur de l'agent : le rapport ne lui appartient pas en root,
+                // deleteDir() peut donc le supprimer, et Git ne refuse pas le dépôt ("dubious ownership").
+                sh "docker run --rm -u \"\$(id -u):\$(id -g)\" -v \"\$PWD:/repo\" ghcr.io/gitleaks/gitleaks:latest " +
+                   "git --redact --no-banner --exit-code 1 " +
+                   "--config '/repo/${params.SERVICE_DIR}/.gitleaks.toml' " +
+                   "--report-format json --report-path /repo/gitleaks-report.json /repo"
             }
             post {
                 always {
@@ -81,6 +88,7 @@ pipeline {
 
         // 3. SAST : analyse statique du code par SonarQube (injections, secrets en dur, code smells de sécurité)
         stage('SAST - SonarQube') {
+            when { expression { params.RUN_SONAR } }
             steps {
                 dir(params.SERVICE_DIR) {
                     // withSonarQubeEnv injecte l'adresse du serveur et le jeton configurés dans Jenkins.
@@ -95,6 +103,7 @@ pipeline {
 
         // Le pipeline s'arrête si le Quality Gate est rouge (nouvelle vulnérabilité bloquante ou critique)
         stage('Quality Gate') {
+            when { expression { params.RUN_SONAR } }   // sans analyse, il n'y a pas de Quality Gate à attendre
             steps {
                 timeout(time: 10, unit: 'MINUTES') {
                     waitForQualityGate abortPipeline: true
@@ -232,6 +241,7 @@ pipeline {
     post {
         success { echo 'Pipeline terminé : tous les contrôles de sécurité sont passés.' }
         failure { echo 'Pipeline en échec : consulter le rapport de l\'étape rouge (artefacts du build).' }
-        cleanup { cleanWs() }                          // vide l'espace de travail, pas le dépôt Maven ni la base NVD
+        // deleteDir() (étape de base, sans plugin) vide l'espace de travail, pas le dépôt Maven ni la base NVD
+        cleanup { deleteDir() }
     }
 }
