@@ -40,6 +40,9 @@ pipeline {
         // Dépôt Maven dans le home de l'agent : téléchargements et base NVD conservés entre les builds (un par agent).
         // Guillemets simples : Groovy laisse $HOME intact, c'est le shell de l'agent qui le développe.
         MVN = 'mvn -B -ntp -Dmaven.repo.local=$HOME/.m2/repository'
+        // agent-1 : 904 Mo de RAM, pas de swap. Toute JVM lancée sur l'agent (Maven et le fork Surefire des tests)
+        // lit cette variable : tas plafonné à 300 Mo et GC série, le plus économe en mémoire.
+        JAVA_TOOL_OPTIONS = '-Xmx300m -XX:+UseSerialGC'
     }
 
     stages {
